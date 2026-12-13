@@ -28,10 +28,9 @@ constexpr Mat3 kMagToBody = {{{1.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f}, {0.0f, 0.0
 
 // --- Canard layout -----------------------------------------------------------
 // Canard i (controller numbering) sits a quarter turn * i from body +y towards
-// body +z. Measured on the airframe: CH1 on +y, CH3 on +z, CH4 on -y, CH2 on
-// -z. So canard 0..3 = CH1, CH3, CH4, CH2.
-// CH1 -> CH3 is a quarter turn CLOCKWISE seen from the tail (confirmed by the
-// user on the airframe, 2026-11-21).
+// body +z. Measured on the airframe: CH4 on +y, CH2 on +z, CH1 on -y, CH3 on
+// -z. So canard 0..3 = CH4, CH2, CH1, CH3.
+// CH4 -> CH2 is a quarter turn CLOCKWISE seen from the tail.
 // The map itself is `channelOfCanard` in kServoConfig below.
 
 // --- Servo calibration, by SERVO CHANNEL (CH1..CH4) ---------------------------
@@ -50,13 +49,13 @@ constexpr Mat3 kMagToBody = {{{1.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f}, {0.0f, 0.0
 constexpr ServoConfig kServoConfig = {
     // channels: kp ki kd  zeroAngle direction centerPulseUs usPerDeg  minAngle maxAngle  minPulseUs maxPulseUs  calibrated
     {
-        {0.0f, 0.0f, 0.0f, 106.803f, 1.0f, 1477.3f, -18.59f, -15.0f, 15.0f, 1198.4f, 1756.2f, true},   // CH1, +y (20-pt +-15 deg fit, 2026-12-12)
-        {0.0f, 0.0f, 0.0f, 33.530f,  1.0f, 1386.3f, -18.98f, -15.0f, 15.0f, 1101.7f, 1670.9f, true},   // CH2, -z (20-pt +-15 deg fit, 2026-12-12)
-        {0.0f, 0.0f, 0.0f, 286.039f, 1.0f, 1451.3f, -20.13f, -15.0f, 15.0f, 1149.3f, 1753.3f, true},   // CH3, +z (20-pt +-15 deg fit, 2026-12-12)
-        {0.0f, 0.0f, 0.0f, 342.923f, 1.0f, 1487.3f, -20.06f, -15.0f, 15.0f, 1186.4f, 1788.2f, true},   // CH4, -y (20-pt +-15 deg fit, 2026-12-12)
+        {0.0f, 0.0f, 0.0f, 106.803f, 1.0f, 1477.3f, -18.59f, -15.0f, 15.0f, 1198.4f, 1756.2f, true},   // CH1, -y (20-pt +-15 deg fit, 2026-12-12)
+        {0.0f, 0.0f, 0.0f, 33.530f,  1.0f, 1386.3f, -18.98f, -15.0f, 15.0f, 1101.7f, 1670.9f, true},   // CH2, +z (20-pt +-15 deg fit, 2026-12-12)
+        {0.0f, 0.0f, 0.0f, 286.039f, 1.0f, 1451.3f, -20.13f, -15.0f, 15.0f, 1149.3f, 1753.3f, true},   // CH3, -z (20-pt +-15 deg fit, 2026-12-12)
+        {0.0f, 0.0f, 0.0f, 342.923f, 1.0f, 1487.3f, -20.06f, -15.0f, 15.0f, 1186.4f, 1788.2f, true},   // CH4, +y (20-pt +-15 deg fit, 2026-12-12)
     },
-    {0, 2, 3, 1},              // channelOfCanard: CH1, CH3, CH4, CH2 (confirmed)
-    {1.0f, 1.0f, 1.0f, 1.0f},  // canardSign  PLACEHOLDER (GNC): check each canard with the ground test
+    {3, 1, 0, 2},              // channelOfCanard: CH4 (+y), CH2 (+z), CH1 (-y), CH3 (-z) (confirmed 2026-12-13)
+    {1.0f, 1.0f, 1.0f, 1.0f},  // canardSign: +1 = CW from tail on all 4 (confirmed 2026-12-13)
     0.010f,                    // servoLoopPeriodS: the encoder position loop runs at 100 Hz
     0.0304f,                   // servoModelTauS: 30.4 ms bench-measured tau (servo_bench_2026-12-12.json)
 };

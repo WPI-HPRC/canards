@@ -18,5 +18,7 @@ int radioTxRoom();
 // Configures the radio. Returns false if it failed; never blocks for good
 // (the module's timeout is 2 s per attempt, 3 attempts).
 bool radioLinkBegin();
+int8_t radioInitCode();
+void radioPrintDiag();
 
 #endif  // ARDUINO

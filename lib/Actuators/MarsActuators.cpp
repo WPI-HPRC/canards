@@ -160,6 +160,9 @@ bool MarsActuators::beginEncoders() {
     timers[i]->setPrescaleFactor(clockHz / ma4::kCaptureClockHz);
     timers[i]->setOverflow(kCapturePeriodTicks, TICK_FORMAT);
     diagnostics_.capturePrescaler[i] = timers[i]->getPrescaleFactor();
+    // Use CKD = DIV4 (tDTS = 4 * tCK_INT) so ICxF = 15 gives the longest
+    // hardware glitch filter (~4.3-8.5 us, well below the ~30 us min MA4 pulse).
+    MODIFY_REG(timers[i]->getHandle()->Instance->CR1, TIM_CR1_CKD_Msk, TIM_CLOCKDIVISION_DIV4);
   }
 
   captureTimerOf_[0] = captureTimer3_;
@@ -169,6 +172,17 @@ bool MarsActuators::beginEncoders() {
   for (unsigned input = 0; input < kNumEncoderInputs; ++input) {
     captureTimerOf_[input]->setMode(kCaptureChannel[input], TIMER_INPUT_CAPTURE_BOTHEDGE,
                                     kEncoderPins[input]);
+    // Set maximum hardware input capture filter (ICxF = 15: 8 samples at fDTS/32).
+    // CCxF bits are writable only while CCxE = 0.
+    TIM_TypeDef* const tim = captureTimerOf_[input]->getHandle()->Instance;
+    const uint32_t ch = kCaptureChannel[input];
+    const uint32_t ccEnable = (ch == 1) ? TIM_CCER_CC1E : TIM_CCER_CC2E;
+    const uint32_t filterMask = (ch == 1) ? TIM_CCMR1_IC1F_Msk : TIM_CCMR1_IC2F_Msk;
+    const uint32_t filterVal = (ch == 1) ? (0xFUL << TIM_CCMR1_IC1F_Pos) : (0xFUL << TIM_CCMR1_IC2F_Pos);
+    CLEAR_BIT(tim->CCER, ccEnable);
+    MODIFY_REG(tim->CCMR1, filterMask, filterVal);
+    SET_BIT(tim->CCER, ccEnable);
+
     captureTimerOf_[input]->attachInterrupt(kCaptureChannel[input],
                                             [this, input]() { recordEdge(input); });
   }
@@ -181,10 +195,24 @@ bool MarsActuators::beginEncoders() {
 // Capture interrupt for one encoder input.
 void MarsActuators::recordEdge(unsigned input) {
   edges_ = edges_ + 1;
+  const uint32_t nowUs = micros();
+  StormGuard& g = storm_[input];
+  if (uint32_t(nowUs - g.windowStartUs) >= 1000u) {
+    g.windowStartUs = nowUs;
+    g.windowEdges = 1;
+  } else if (++g.windowEdges > 20u) {
+    // Real MA4 encoders produce at most ~2 edges/ms; >20 edges/ms is an EMI storm.
+    // Mask this channel's capture interrupt until the next 200 Hz readFeedback() cycle.
+    TIM_TypeDef* const tim = captureTimerOf_[input]->getHandle()->Instance;
+    const uint32_t ccIe = (kCaptureChannel[input] == 1) ? TIM_DIER_CC1IE : TIM_DIER_CC2IE;
+    CLEAR_BIT(tim->DIER, ccIe);
+    g.masked = true;
+    return;
+  }
   const uint16_t captureTicks =
       static_cast<uint16_t>(captureTimerOf_[input]->getCaptureCompare(kCaptureChannel[input]));
-  const bool high = digitalRead(kEncoderPins[input]) == HIGH;
-  decoders_[input].recordEdge(high, captureTicks, micros());
+  const bool high = digitalReadFast(digitalPinToPinName(kEncoderPins[input])) == HIGH;
+  decoders_[input].recordEdge(high, captureTicks, nowUs);
 }
 
 ma4::PwmSample MarsActuators::sampleOf(unsigned input, uint32_t& nowUs) const {
@@ -200,6 +228,21 @@ ma4::PwmSample MarsActuators::sampleOf(unsigned input, uint32_t& nowUs) const {
 }
 
 void MarsActuators::readFeedback(ActuatorFeedback& out) {
+  for (unsigned input = 0; input < kNumEncoderInputs; ++input) {
+    if (storm_[input].masked) {
+      TIM_TypeDef* const tim = captureTimerOf_[input]->getHandle()->Instance;
+      const uint32_t ch = kCaptureChannel[input];
+      const uint32_t ccFlag = (ch == 1) ? TIM_SR_CC1IF : TIM_SR_CC2IF;
+      const uint32_t ccIe = (ch == 1) ? TIM_DIER_CC1IE : TIM_DIER_CC2IE;
+      noInterrupts();
+      storm_[input].masked = false;
+      storm_[input].windowStartUs = micros();
+      storm_[input].windowEdges = 0;
+      WRITE_REG(tim->SR, ~ccFlag);
+      SET_BIT(tim->DIER, ccIe);
+      interrupts();
+    }
+  }
   for (int ch = 0; ch < kNumCanards; ++ch) {
     uint32_t nowUs = 0;
     const ma4::PwmSample sample = sampleOf(unsigned(kEncoderOfServo[ch]), nowUs);

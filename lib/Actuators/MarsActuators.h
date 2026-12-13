@@ -137,6 +137,13 @@ class MarsActuators final : public Actuators {
   HardwareTimer* captureTimerOf_[kNumEncoderInputs] = {};
   ma4::PwmDecoder decoders_[kNumEncoderInputs];
 
+  struct StormGuard {
+    uint32_t windowStartUs = 0;
+    uint16_t windowEdges = 0;
+    bool masked = false;
+  };
+  StormGuard storm_[kNumEncoderInputs];
+
   bool begun_ = false;
   bool powered_ = false;
   Diagnostics diagnostics_;

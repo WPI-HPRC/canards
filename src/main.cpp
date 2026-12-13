@@ -209,6 +209,63 @@ bool onActuatorTest() {
   return ground.handle(GroundCommands::kActuatorTest, flight.state(), flight.sweepActive()) == GroundReply::Ok;
 }
 
+// --- Bench attitude-control test (Init only, RF/USB command) ---------------
+SmcLqrAttitudeController benchController(FlightConfig::kCanardLimitRad);
+bool benchCtrlActive = false;
+Quat benchAttitude;
+uint32_t benchLastUs = 0;
+
+bool onBenchCtrl() {
+  if (flight.state() != StateId::Init || !flight.navigation().imuValid() || flight.sweepActive()) {
+    return false;
+  }
+  benchAttitude = Quat{};
+  benchLastUs = micros();
+  benchController.reset();
+  benchCtrlActive = true;
+  return true;
+}
+
+bool onBenchCtrlOff() {
+  benchCtrlActive = false;
+  ground.handleCanardTestStop(flight.state());
+  return true;
+}
+
+void updateBenchCtrl(bool ranCycle) {
+  if (!benchCtrlActive || !ranCycle) return;
+  if (flight.state() != StateId::Init || !flight.navigation().imuValid()) {
+    onBenchCtrlOff();
+    return;
+  }
+  const uint32_t nowUs = micros();
+  const float dt = float(nowUs - benchLastUs) * 1.0e-6f;
+  benchLastUs = nowUs;
+  const Vec3 w = flight.navigation().gyroBody();
+  if (dt > 0.0f && dt < 0.1f) {
+    // Small-angle quaternion step: q <- normalize(q * [1, 0.5*w*dt])
+    const float hx = 0.5f * w.x * dt;
+    const float hy = 0.5f * w.y * dt;
+    const float hz = 0.5f * w.z * dt;
+    const Quat dq{1.0f, hx, hy, hz};
+    benchAttitude = normalized(benchAttitude * dq);
+  }
+  AttitudeControlInput in;
+  in.attitudeError = attitudeError(Quat{}, benchAttitude);
+  in.bodyRate = w;
+  for (int i = 0; i < kNumCanards; ++i) in.canardAngle[i] = flight.canards().status().angles.rad[i];
+  in.speed = 150.0f;
+  in.timeUs = nowUs;
+  float cmd[kNumCanards] = {};
+  if (benchController.compute(in, cmd)) {
+    for (int i = 0; i < kNumCanards; ++i) {
+      ground.handleCanardTest(flight.state(), i, cmd[i]);
+    }
+  } else {
+    ground.handleCanardTestStop(flight.state());
+  }
+}
+
 // --- Telemetry columns ---------------------------------------------------------
 // Keep a row short: this is airtime, not the SD log.
 uint32_t tlmSeq = 0;
@@ -451,7 +508,8 @@ constexpr int kRadioLineRoom = static_cast<int>(Telemetry::MAX_LINE) + 32;
 bool radioMayTransmit() {
   if (millis() < kRadioQuietAfterBootMs) return false;
   if (radioTxRoom() < kRadioLineRoom) return false;
-  if (SerialUSB.dtr()) return false;
+  // Rely on USB device configured state rather than DTR alone: pulling a USB
+  // cable while a host holds the port open can leave DTR latched high.
   return hUSBD_Device_CDC.dev_state != USBD_STATE_CONFIGURED;
 }
 
@@ -460,9 +518,9 @@ bool radioMayTransmit() {
 //   canard off             all back to neutral now
 //   jitter <which>         wiggle one canard +/- kJitterDeg for kJitterCycles
 // <which> is 1-4 or the body axis the canard sits on: +y, +z, -y, -z.
-// Canard 1..4 = CH1 (+y), CH3 (+z), CH4 (-y), CH2 (-z): include/VehicleConfig.h.
+// Canard 1..4 = CH4 (+y), CH2 (+z), CH1 (-y), CH3 (-z): include/VehicleConfig.h.
 constexpr const char* kCanardAxis[kNumCanards] = {"+y", "+z", "-y", "-z"};
-constexpr const char* kCanardChannel[kNumCanards] = {"CH1", "CH3", "CH4", "CH2"};
+constexpr const char* kCanardChannel[kNumCanards] = {"CH4", "CH2", "CH1", "CH3"};
 constexpr float kJitterDeg = 3.0f;
 constexpr int kJitterCycles = 6;                 // 6 x (+, -) = 12 moves
 constexpr uint32_t kJitterStepMs = 250;
@@ -561,7 +619,7 @@ struct ServoStepBench {
 ServoStepBench servoStep;
 
 void startServoStep(float deg, int ch1to4) {
-  // VehicleConfig::kServoConfig.channelOfCanard = {0, 2, 3, 1} (canards 0..3 -> CH1, CH3, CH4, CH2).
+  // VehicleConfig::kServoConfig.channelOfCanard = {3, 1, 0, 2} (canards 0..3 -> CH4, CH2, CH1, CH3).
   int canard = -1;
   if (ch1to4 >= 1 && ch1to4 <= kNumCanards) {
     for (int c = 0; c < kNumCanards; ++c) {
@@ -643,6 +701,11 @@ void handleConsoleLine(char* line) {
 
   if (handleCanardCommand(name)) return;
 
+  if (strcmp(name, "radiodiag") == 0) {
+    radioPrintDiag();
+    return;
+  }
+
   if (strncmp(name, "servostep", 9) == 0 && (name[9] == ' ' || name[9] == '\0')) {
     if (flight.state() != StateId::Init || watchdogRunning) {
       SerialUSB.println("---ERROR servostep only in Init before arming---");
@@ -706,6 +769,16 @@ void handleConsoleLine(char* line) {
     requestReplayReboot(o);
   }
 
+  if (strcmp(name, "benchctrl") == 0) {
+    SerialUSB.println(onBenchCtrl() ? "# benchCtrl ON (ref captured, speed=150 m/s)" : "---ERROR benchCtrl refused---");
+    return;
+  }
+  if (strcmp(name, "benchctrloff") == 0) {
+    onBenchCtrlOff();
+    SerialUSB.println("# benchCtrl OFF");
+    return;
+  }
+
   const bool logCommand = strcmp(name, "list") == 0 || strncmp(name, "dump", 4) == 0;
   if (!logCommand) {
     console.reply("?", "UNKNOWN");  // `name` lives in the line buffer, which is reused
@@ -728,6 +801,7 @@ void loopFlight() {
   // most the next sample, which waits in the IMU's output register.
   const uint32_t t0 = micros();
   const bool ran = runCycle();
+  updateBenchCtrl(ran);
   const uint32_t cycUs = micros() - t0;
   if (!ran) sdLog.drain(1);
 
@@ -831,6 +905,8 @@ void setup() {
     // flight-ready.
     telemetry.addCommand(GroundCommands::kArmFlight, onArmFlight);
     telemetry.addCommand(GroundCommands::kActuatorTest, onActuatorTest);
+    telemetry.addCommand("benchCtrl", onBenchCtrl);
+    telemetry.addCommand("benchCtrlOff", onBenchCtrlOff);
   }
   // The USB console's telemetry rows go out in Flight and in replay (so the
   // ground station can watch a replay over USB). Commands are read in Flight
