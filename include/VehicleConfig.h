@@ -58,7 +58,7 @@ constexpr ServoConfig kServoConfig = {
     {0, 2, 3, 1},              // channelOfCanard: CH1, CH3, CH4, CH2 (confirmed)
     {1.0f, 1.0f, 1.0f, 1.0f},  // canardSign  PLACEHOLDER (GNC): check each canard with the ground test
     0.010f,                    // servoLoopPeriodS: the encoder position loop runs at 100 Hz
-    0.030f,                    // servoModelTauS  PLACEHOLDER (bench): 30 ms servo lag, needs bench data
+    0.0304f,                   // servoModelTauS: 30.4 ms bench-measured tau (servo_bench_2026-12-12.json)
 };
 
 }  // namespace VehicleConfig

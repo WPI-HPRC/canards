@@ -75,7 +75,7 @@ constexpr float kPreFlightMorseAngleRad = 5.0f * kDegToRad;
 constexpr float kGoMaxTiltRad = 15.0f * kDegToRad;          // PLACEHOLDER (GNC / team): rail angle + margin
 
 // --- Canards in flight ------------------------------------------------------
-constexpr float kCanardLimitRad = 13.29f * kDegToRad;       // tuned deflection_cap_deg from control_smc.yaml (<= 15 deg linkage)
+constexpr float kCanardLimitRad = 13.226f * kDegToRad;      // tuned deflection_cap_deg from control_smc.yaml (<= 15 deg linkage)
 // Attitude hold gives neutral below this speed (no control authority).
 // 30 m/s is the lowest row of the LQR gain table.
 constexpr float kMinControlSpeed = 30.0f;                   // PLACEHOLDER (GNC): m/s

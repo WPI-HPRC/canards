@@ -59,10 +59,10 @@ void test_pitch_yaw_lqr_matches_python_design_at_70_mps() {
   in.speed = 70.0f;
   in.timeUs = 1000000ull;
 
-  // At 70 m/s in smc_lqr_table.h: kAngle=9.322967, kRate=2.958099, kServo=0.821921.
+  // At 70 m/s in smc_lqr_table.h: kAngle=1.646590, kRate=0.549985, kServo=0.188243.
   // (sigma[2]-sigma[0])/2 = 0.01, (sigma[3]-sigma[1])/2 = -0.02
-  const float expectedVPitch = -(9.322967f * 0.02f + 2.958099f * 0.1f + 0.821921f * 0.01f);
-  const float expectedVYaw = -(9.322967f * (-0.01f) + 2.958099f * (-0.05f) + 0.821921f * (-0.02f));
+  const float expectedVPitch = -(1.646590f * 0.02f + 0.549985f * 0.1f + 0.188243f * 0.01f);
+  const float expectedVYaw = -(1.646590f * (-0.01f) + 0.549985f * (-0.05f) + 0.188243f * (-0.02f));
 
   float cmd[4] = {};
   TEST_ASSERT_TRUE(ctrl.compute(in, cmd));
