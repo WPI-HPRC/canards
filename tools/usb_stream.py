@@ -247,10 +247,26 @@ def cmd_stream(args):
     states = []
     state_col = None
     t_start = time.monotonic()
+    first_row_t_us = None
+    last_print_t_s = -1.0
     with open(out_path, "w") as out:
         for line in lines:
-            ser.write((line + "\n").encode())
             is_header = not looks_like_row(line)
+            if not is_header:
+                row_t_us = int(line.split(",", 1)[0])
+                if first_row_t_us is None:
+                    first_row_t_us = row_t_us
+                flight_s = (row_t_us - first_row_t_us) * 1e-6
+                if args.duration is not None and flight_s > args.duration:
+                    break
+                if args.pace > 0.0:
+                    target_wall = t_start + flight_s / args.pace
+                    wait_s = target_wall - time.monotonic()
+                    if wait_s > 0.0:
+                        time.sleep(wait_s)
+                    if flight_s - last_print_t_s >= 1.0:
+                        last_print_t_s = flight_s
+            ser.write((line + "\n").encode())
             sent += 0 if is_header else 1
             reply = read_line(ser, args.timeout, buf)
             if reply is None:
@@ -308,6 +324,10 @@ def main(argv=None):
                    help="synthetic: constant roll rate during burn and coast, deg/s "
                         "(+ = clockwise seen from the tail); for the control-sign check")
     s.add_argument("--timeout", type=float, default=2.0, help="seconds to wait for each reply")
+    s.add_argument("--pace", type=float, default=0.0, metavar="SPEED",
+                   help="real-time speed multiplier (e.g. 0.5 for half-speed, 1.0 for real-time; 0 = unpaced)")
+    s.add_argument("--duration", type=float, default=None, metavar="S",
+                   help="stop streaming after S seconds of flight time")
     s.add_argument("-o", "--output", help="where to save the replies (a CSV log)")
 
     g = sub.add_parser("synthetic", help="print the synthetic flight's rows (no board needed)")

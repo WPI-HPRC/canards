@@ -74,7 +74,8 @@ const char* const kHeader =
     "cycle,flight_us,state,transition,refused,safety,safety_sticky,"
     "nav_ok,sf,speed,alt,tilt,qw,qx,qy,qz,"
     "mode,enabled,locked,cutoff,gates,denied,"
-    "cmd0,cmd1,cmd2,cmd3,servo_power,pulse0,pulse1,pulse2,pulse3";
+    "cmd0,cmd1,cmd2,cmd3,servo_power,pulse0,pulse1,pulse2,pulse3,"
+    "smc_sigma,hat_s,delta_roll,alloc_scale,id_res,id_int,id_b";
 
 // Splits a line into fields in place (commas -> '\0'); returns the count.
 size_t split(char* line, char* fields[], size_t max) {
@@ -194,6 +195,13 @@ size_t formatRow(const CycleRecord& r, char* buf, size_t n) {
     o.sep();
     o.fixed(r.actuators.pulseUs[i], 1);
   }
+  o.sep(); o.fixed(c.diag.smcSigma, 5);
+  o.sep(); o.i32(c.diag.sign);
+  o.sep(); o.fixed(c.diag.deltaRoll, 6);
+  o.sep(); o.fixed(c.diag.allocationScale, 5);
+  o.sep(); o.fixed(c.diag.idResidual, 6);
+  o.sep(); o.fixed(c.diag.idIntegral, 6);
+  o.sep(); o.fixed(c.diag.idEffectiveness, 2);
   return o.finish();
 }
 

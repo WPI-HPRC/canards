@@ -49,7 +49,7 @@ constexpr uint64_t kChuteMaxUs = 300 * kUsPerSecond;        // PLACEHOLDER (user
 // A test command holds its angles this long, then the canards go back to
 // neutral unless the command is repeated.
 constexpr uint64_t kGroundTestHoldUs = 5 * kUsPerSecond;    // PLACEHOLDER (user)
-constexpr float kGroundTestLimitRad = 7.5f * kDegToRad;     // decided: the linkage failsafe
+constexpr float kGroundTestLimitRad = 15.0f * kDegToRad;    // updated: 15 deg travel confirmed on linkage
 
 // Actuator test ("actuatorTest" from the ground station, Init only): each
 // canard to +amplitude then -amplitude in turn, then all four together, one
@@ -75,7 +75,7 @@ constexpr float kPreFlightMorseAngleRad = 5.0f * kDegToRad;
 constexpr float kGoMaxTiltRad = 15.0f * kDegToRad;          // PLACEHOLDER (GNC / team): rail angle + margin
 
 // --- Canards in flight ------------------------------------------------------
-constexpr float kCanardLimitRad = 4.0f * kDegToRad;         // PLACEHOLDER (GNC): 4 deg; re-check in sim (roll curve reverses near 4.2 deg, team data says 7)
+constexpr float kCanardLimitRad = 13.29f * kDegToRad;       // tuned deflection_cap_deg from control_smc.yaml (<= 15 deg linkage)
 // Attitude hold gives neutral below this speed (no control authority).
 // 30 m/s is the lowest row of the LQR gain table.
 constexpr float kMinControlSpeed = 30.0f;                   // PLACEHOLDER (GNC): m/s

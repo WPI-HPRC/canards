@@ -50,10 +50,10 @@ constexpr Mat3 kMagToBody = {{{1.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f}, {0.0f, 0.0
 constexpr ServoConfig kServoConfig = {
     // channels: kp ki kd  zeroAngle direction centerPulseUs usPerDeg  minAngle maxAngle  minPulseUs maxPulseUs  calibrated
     {
-        {0.0f, 0.0f, 0.0f, 105.835f, 1.0f, 1477.3f, -17.18f, -10.0f, 10.0f, 1305.0f, 1649.0f, true},   // CH1, +y  PLACEHOLDER (bench): two-point slope
-        {0.0f, 0.0f, 0.0f, 24.207f, 1.0f, 1386.3f, -18.17f, -10.0f, 10.0f, 1205.0f, 1568.0f, true},    // CH2, -z  PLACEHOLDER (bench): two-point slope
-        {0.0f, 0.0f, 0.0f, 289.523f, 1.0f, 1451.3f, -22.10f, -10.0f, 10.0f, 1230.0f, 1672.0f, true},   // CH3, +z  PLACEHOLDER (bench): two-point slope
-        {0.0f, 0.0f, 0.0f, 342.260f, 1.0f, 1487.3f, -18.97f, -10.0f, 10.0f, 1298.0f, 1677.0f, true},   // CH4, -y  PLACEHOLDER (bench): two-point slope
+        {0.0f, 0.0f, 0.0f, 106.803f, 1.0f, 1477.3f, -18.59f, -15.0f, 15.0f, 1198.4f, 1756.2f, true},   // CH1, +y (20-pt +-15 deg fit, 2026-12-12)
+        {0.0f, 0.0f, 0.0f, 33.530f,  1.0f, 1386.3f, -18.98f, -15.0f, 15.0f, 1101.7f, 1670.9f, true},   // CH2, -z (20-pt +-15 deg fit, 2026-12-12)
+        {0.0f, 0.0f, 0.0f, 286.039f, 1.0f, 1451.3f, -20.13f, -15.0f, 15.0f, 1149.3f, 1753.3f, true},   // CH3, +z (20-pt +-15 deg fit, 2026-12-12)
+        {0.0f, 0.0f, 0.0f, 342.923f, 1.0f, 1487.3f, -20.06f, -15.0f, 15.0f, 1186.4f, 1788.2f, true},   // CH4, -y (20-pt +-15 deg fit, 2026-12-12)
     },
     {0, 2, 3, 1},              // channelOfCanard: CH1, CH3, CH4, CH2 (confirmed)
     {1.0f, 1.0f, 1.0f, 1.0f},  // canardSign  PLACEHOLDER (GNC): check each canard with the ground test

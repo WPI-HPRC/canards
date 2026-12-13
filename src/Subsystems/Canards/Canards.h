@@ -109,6 +109,7 @@ struct CanardsStatus {
 
   float commandRad[kNumCanards] = {};  // commanded canard angles, by canard
   CanardAngles angles;                 // where the canards are (measured or modelled), by canard
+  AttitudeControllerDiagnostics diag;  // SMC/LQR diagnostics when controlling
 };
 
 class Canards {

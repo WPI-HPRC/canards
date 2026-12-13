@@ -61,7 +61,7 @@ extern "C" USBD_HandleTypeDef hUSBD_Device_CDC;
 #include <cstdlib>
 #include <cstring>
 
-#include "AttitudeControl/LqrAttitudeController.h"
+#include "AttitudeControl/SmcLqrAttitudeController.h"
 #include "Estimator/PadAlignedEstimator.h"
 #include "Estimator/SimpleEstimatorBackend.h"
 #include "FlightComputer.h"
@@ -110,7 +110,7 @@ LiveSensorSource sensors;
 MarsActuators actuators(kCentrePulsesUs);
 SimpleEstimatorBackend estimatorBackend;
 PadAlignedEstimator estimator(estimatorBackend);
-LqrAttitudeController controller(FlightConfig::kCanardLimitRad);
+SmcLqrAttitudeController controller(FlightConfig::kCanardLimitRad);
 GroundCommands ground;
 SdLogSink sdLog;
 Telemetry telemetry;
@@ -547,6 +547,80 @@ void updateJitter() {
   ++jitter.step;
 }
 
+// High-rate (208 Hz) step-response capture over USB (Init only):
+// "servostep <deg>" drives 0 -> +deg -> 0 -> -deg -> 0 (500 ms each) on all
+// four canards and logs every cycle's timestamp and MA4 encoder feedback.
+struct ServoStepBench {
+  bool active = false;
+  float ampDeg = 10.0f;
+  int targetCanard = -1;  // -1: all 4; 0..3: single canard index
+  int cmdCol = 0;         // which commandRad[cmdCol] to print
+  uint32_t phaseStartMs = 0;
+  int phase = 0;
+};
+ServoStepBench servoStep;
+
+void startServoStep(float deg, int ch1to4) {
+  // VehicleConfig::kServoConfig.channelOfCanard = {0, 2, 3, 1} (canards 0..3 -> CH1, CH3, CH4, CH2).
+  int canard = -1;
+  if (ch1to4 >= 1 && ch1to4 <= kNumCanards) {
+    for (int c = 0; c < kNumCanards; ++c) {
+      if (VehicleConfig::kServoConfig.channelOfCanard[c] == ch1to4 - 1) canard = c;
+    }
+  }
+  servoStep.active = true;
+  servoStep.ampDeg = deg;
+  servoStep.targetCanard = canard;
+  servoStep.cmdCol = canard >= 0 ? canard : 0;
+  servoStep.phase = 0;
+  servoStep.phaseStartMs = millis();
+  for (int i = 0; i < kNumCanards; ++i) ground.handleCanardTest(flight.state(), i, 0.0f);
+  SerialUSB.printf("#STEPSTART,%.2f,%d\n", static_cast<double>(deg), ch1to4);
+}
+
+void updateServoStep(bool ranCycle, uint32_t cycUs) {
+  if (!servoStep.active) return;
+  if (flight.state() != StateId::Init) {
+    servoStep.active = false;
+    return;
+  }
+  constexpr uint32_t kStepPhaseMs = 500;
+  if (millis() - servoStep.phaseStartMs >= kStepPhaseMs) {
+    servoStep.phaseStartMs = millis();
+    ++servoStep.phase;
+    if (servoStep.phase >= 5) {
+      ground.handleCanardTestStop(flight.state());
+      servoStep.active = false;
+      SerialUSB.println("#STEPDONE");
+      return;
+    }
+    const float targets[5] = {0.0f, servoStep.ampDeg, 0.0f, -servoStep.ampDeg, 0.0f};
+    const float rad = targets[servoStep.phase] * FlightConfig::kDegToRad;
+    if (servoStep.targetCanard >= 0) {
+      ground.handleCanardTest(flight.state(), servoStep.targetCanard, rad);
+    } else {
+      for (int i = 0; i < kNumCanards; ++i) ground.handleCanardTest(flight.state(), i, rad);
+    }
+  }
+  if (ranCycle) {
+    const CycleRecord& r = flight.lastRecord();
+    unsigned encMask = 0;
+    for (int i = 0; i < kNumCanards; ++i) {
+      if (r.feedback.encoderValid[i]) encMask |= (1u << i);
+    }
+    constexpr float kRadToDeg = 57.2957795f;
+    SerialUSB.printf("#STEP,%lu,%.3f,%u,%.3f,%.3f,%.3f,%.3f,%lu\n",
+                     static_cast<unsigned long>(r.frame.timeUs),
+                     static_cast<double>(r.canards.commandRad[servoStep.cmdCol] * kRadToDeg),
+                     encMask,
+                     static_cast<double>(r.feedback.encoderAngleRad[0] * kRadToDeg),
+                     static_cast<double>(r.feedback.encoderAngleRad[1] * kRadToDeg),
+                     static_cast<double>(r.feedback.encoderAngleRad[2] * kRadToDeg),
+                     static_cast<double>(r.feedback.encoderAngleRad[3] * kRadToDeg),
+                     static_cast<unsigned long>(cycUs));
+  }
+}
+
 // --- USB bench console (Flight mode) -----------------------------------------------
 // One command per line over USB: the ground-station commands, bare
 // ("armFlight") or in the radio form ("$C,armFlight*29"), with the same rules
@@ -568,6 +642,36 @@ void handleConsoleLine(char* line) {
   }
 
   if (handleCanardCommand(name)) return;
+
+  if (strncmp(name, "servostep", 9) == 0 && (name[9] == ' ' || name[9] == '\0')) {
+    if (flight.state() != StateId::Init || watchdogRunning) {
+      SerialUSB.println("---ERROR servostep only in Init before arming---");
+      return;
+    }
+    float deg = 10.0f;
+    int ch = 0;  // 0 = all, 1..4 = CH1..CH4
+    if (name[9] == ' ') {
+      char* end = nullptr;
+      deg = strtof(name + 10, &end);
+      if (end == name + 10 || !std::isfinite(deg) ||
+          fabsf(deg) > FlightConfig::kGroundTestLimitRad / FlightConfig::kDegToRad) {
+        SerialUSB.println("---ERROR invalid servostep angle---");
+        return;
+      }
+      while (*end == ' ' || *end == '\t') ++end;
+      if (*end != '\0') {
+        char* end2 = nullptr;
+        long v = strtol(end, &end2, 10);
+        if (end2 == end || *end2 != '\0' || v < 1 || v > kNumCanards) {
+          SerialUSB.println("---ERROR invalid servostep channel (1-4)---");
+          return;
+        }
+        ch = static_cast<int>(v);
+      }
+    }
+    startServoStep(deg, ch);
+    return;
+  }
 
   // "replay <N> [servos] [fast]": restart into an SD replay (the ground
   // station's SD replay panel). Init before arming only, like log download.
@@ -622,11 +726,15 @@ void handleConsoleLine(char* line) {
 void loopFlight() {
   // Between samples: one log row at a time, so a slow SD write delays at
   // most the next sample, which waits in the IMU's output register.
-  if (!runCycle()) sdLog.drain(1);
+  const uint32_t t0 = micros();
+  const bool ran = runCycle();
+  const uint32_t cycUs = micros() - t0;
+  if (!ran) sdLog.drain(1);
 
   static char consoleLine[64];
   if (usbLines.readLine(consoleLine, sizeof consoleLine)) handleConsoleLine(consoleLine);
-  console.update(millis(), SerialUSB.dtr());
+  updateServoStep(ran, cycUs);
+  if (!servoStep.active) console.update(millis(), SerialUSB.dtr());
   updateJitter();
 
   if (flight.state() != StateId::Init && !watchdogRunning) {

@@ -144,6 +144,7 @@ void Canards::periodic(const Cycle& cycle, StateId currentState, bool safetyActi
     if (wasPowered_) servoControl_.reset();
     wasPowered_ = false;
     cutoff_.reset();
+    attitudeController_.reset();
     status_.mode = CanardMode::Off;
     zero(status_.commandRad);
     out.servoPower = false;
@@ -197,6 +198,7 @@ void Canards::periodic(const Cycle& cycle, StateId currentState, bool safetyActi
       in.bodyRate = nav.bodyRate();
       for (int i = 0; i < kNumCanards; ++i) in.canardAngle[i] = status_.angles.rad[i];
       in.speed = nav.speed();
+      in.timeUs = cycle.timeUs;
       float raw[kNumCanards] = {};
       if (!attitudeController_.compute(in, raw)) {
         gates |= CanardGate::kControllerFailed;
@@ -207,6 +209,7 @@ void Canards::periodic(const Cycle& cycle, StateId currentState, bool safetyActi
       }
       if (gates == 0) {
         for (int i = 0; i < kNumCanards; ++i) command[i] = clampAbs(raw[i], FlightConfig::kCanardLimitRad);
+        status_.diag = attitudeController_.diagnostics();
         mode = CanardMode::Controlling;
       }
     }
@@ -215,8 +218,12 @@ void Canards::periodic(const Cycle& cycle, StateId currentState, bool safetyActi
 
   // A cut-off run only counts over consecutive attitude-hold cycles.
   if (!cutoffEvaluated) cutoff_.reset();
+  if (currentState != StateId::Control || !enabled_ || status_.lockedOut || status_.cutoffLatched) {
+    attitudeController_.reset();
+  }
 
   status_.mode = mode;
+  if (mode != CanardMode::Controlling) status_.diag = AttitudeControllerDiagnostics{};
   if (mode == CanardMode::Neutral) zero(command);
   for (int i = 0; i < kNumCanards; ++i) status_.commandRad[i] = command[i];
   servoControl_.command(command, cycle.dt, feedback, out.pulseUs);
